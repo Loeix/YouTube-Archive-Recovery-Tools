@@ -5,7 +5,7 @@ Une suite d'outils en Python avec interface graphique (GUI) permettant de retrou
 ## 🛠️ Prérequis et Installation
 
 1. Assurez-vous d'avoir installé **Python 3**.
-2. Clonez ou téléchargez ce repository.
+2. Clonez ou téléchargez ce  dépot.
 3. Installez les dépendances requises en lançant cette commande dans votre terminal :
 
     ```bash
