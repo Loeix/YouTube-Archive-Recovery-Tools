@@ -104,6 +104,9 @@ class OrganizerApp:
                 fichier_source = fichiers_video[0]
                 nom_base = fichier_source.stem
                 
+                # NOUVEAU : Nettoie les points et espaces à la fin pour Windows
+                nom_base = nom_base.rstrip('. ')
+                
                 print(f"\n[+] Traitement de : {nom_base}")
 
                 sous_dossier = target_dir / nom_base
