@@ -1,30 +1,118 @@
-# YouTube Archive Recovery Tools 🎥🕰️
+# YouTube Archive Recovery 🎥🕰️
 
-Une suite d'outils en Python avec interface graphique (GUI) permettant de retrouver, télécharger et organiser les vidéos de chaînes YouTube supprimées en s'appuyant sur la Wayback Machine (Internet Archive).
+Retrouvez les vidéos d'une chaîne YouTube **supprimée** grâce aux captures de la
+[Wayback Machine](https://web.archive.org) (Internet Archive).
 
-## 🛠️ Prérequis et Installation
+Vous donnez la chaîne, l'appli fait le reste :
 
-1. Assurez-vous d'avoir installé **Python 3**.
-2. Clonez ou téléchargez ce  dépot.
-3. Installez les dépendances requises en lançant cette commande dans votre terminal :
+1. elle identifie la chaîne, même disparue, à partir de ses pages archivées ;
+2. elle explore toutes les captures de la chaîne (accueil, onglet Vidéos, playlists,
+   flux RSS, anciennes adresses `/user/`…) pour lister ses vidéos ;
+3. elle télécharge chaque vidéo dont le fichier a été archivé et la range dans son
+   propre dossier, avec sa **miniature**, sa **description** (`.txt`) et ses infos (`.info.json`).
 
-    ```bash
-    pip install -r requirements.txt
-    ```
+Les vidéos d'autres chaînes qui apparaissent sur les pages archivées (suggestions,
+chaînes mises en avant…) sont détectées et écartées.
 
-## 🚀 Utilisation en 2 étapes
-Étape 1 : Le Téléchargement (recuperer_chaine_gui.py)
-Ce script prend l'URL d'une chaîne YouTube (même un @handle), fouille dans l'historique d'Archive.org pour retrouver tous les identifiants de vidéos, et télécharge les flux vidéos fonctionnels.
+## Installation
 
-Génère un fichier rapport.csv pour reprendre le téléchargement en cas de coupure.
-Gère automatiquement le rate-limiting pour éviter les bannissements.
+### Le plus simple (Windows)
 
-Étape 2 : L'Organisation (organiser_archives_manuel.py)
-Ce script lit le rapport.csv et nettoie le dossier de téléchargement :
+Téléchargez `YouTubeArchiveRecovery.exe` dans la page
+[Releases](https://github.com/Loeix/YouTube-Archive-Recovery-Tools/releases) et lancez-le.
+Rien d'autre à installer.
 
-Crée un sous-dossier individuel pour chaque vidéo.
-Y déplace le fichier vidéo.
-Récupère automatiquement la miniature et la description d'origine (.txt) via la Wayback Machine (sans retélécharger la vidéo).
+### Avec Python (3.10 ou plus)
 
-## ⚠️ Avertissements
-Ces scripts dépendent entièrement des captures réalisées par Internet Archive dans le passé. Si une vidéo n'a jamais été archivée (ou si seul le HTML a été sauvegardé sans le flux média), elle ne pourra pas être récupérée.
+```bash
+pip install git+https://github.com/Loeix/YouTube-Archive-Recovery-Tools
+yt-archive-recovery          # ouvre l'interface graphique
+```
+
+Ou sans installer, depuis une copie du dépôt :
+
+```bash
+pip install -r requirements.txt
+python Lancer.pyw            # ou double-clic sur Lancer.pyw
+```
+
+## Utilisation
+
+### Interface graphique
+
+Collez l'adresse de la chaîne (`https://www.youtube.com/@nom`, `@nom`,
+`youtube.com/user/nom`, `youtube.com/c/nom` ou l'identifiant `UC…`), choisissez un
+dossier et cliquez sur **Démarrer**.
+
+- L'onglet **Vidéos** montre l'avancement vidéo par vidéo. Un double-clic ouvre le
+  dossier de la vidéo, un clic droit permet de la voir sur la Wayback Machine.
+- **Arrêter** à tout moment : en relançant avec le même dossier, l'appli reprend
+  exactement là où elle s'était arrêtée, sans refaire l'exploration.
+- **Fichier → Ranger un dossier de la version 1…** range les dossiers créés par
+  l'ancienne version de l'outil (vidéos à plat nommées `ID - Titre.mp4`).
+
+### Ligne de commande
+
+```bash
+yt-archive-recovery recuperer "https://www.youtube.com/@nom" -o "D:\Archives\nom"
+yt-archive-recovery recuperer @nom --reessayer          # retente les vidéos introuvables
+yt-archive-recovery recuperer @nom --toutes-chaines     # garde aussi les vidéos d'autres chaînes
+yt-archive-recovery recuperer @nom --approfondie       # explore une capture par jour (plus lent)
+yt-archive-recovery ranger "D:\ancien_dossier"          # range un dossier de la version 1
+yt-archive-recovery --help
+```
+
+## Ce que vous obtenez
+
+```
+Mon dossier/
+├── rapport.csv                       ← une ligne par vidéo : statut, titre, date, dossier…
+├── etat_recuperation.json            ← sert à reprendre une récupération interrompue
+├── 2014-05-03 - Titre de la vidéo [dQw4w9WgXcQ]/
+│   ├── 2014-05-03 - Titre de la vidéo [dQw4w9WgXcQ].mp4
+│   ├── 2014-05-03 - Titre de la vidéo [dQw4w9WgXcQ].jpg
+│   ├── 2014-05-03 - Titre de la vidéo [dQw4w9WgXcQ].txt
+│   └── 2014-05-03 - Titre de la vidéo [dQw4w9WgXcQ].info.json
+└── …
+```
+
+Statuts du rapport : `OK` (récupérée), `ECHEC` (fichier vidéo non archivé),
+`AUTRE_CHAINE` (vidéo d'une autre chaîne, écartée).
+
+## ⚠️ Limites
+
+- Une vidéo n'est récupérable que si Internet Archive a sauvegardé **le fichier vidéo
+  lui-même**, pas seulement sa page. C'est souvent le cas pour les vidéos populaires,
+  rarement pour toutes les vidéos d'une petite chaîne.
+- L'appli fait une pause entre chaque requête pour ne pas surcharger Archive.org.
+  Par défaut, elle n'explore qu'une capture par page et par mois (une chaîne connue
+  peut en avoir des milliers, presque identiques) ; cochez **Exploration approfondie**
+  pour toutes les lire.
+- Quand Archive.org sature (erreur 429), l'appli patiente puis retente. Si ça ne passe
+  toujours pas, la vidéo n'est **pas** marquée introuvable : elle sera retentée à la
+  prochaine reprise.
+
+## Développement
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+Le code est dans `src/yt_archive_recovery/` :
+
+| Module | Rôle |
+|---|---|
+| `wayback.py` | API CDX d'Archive.org, lecture des captures, extraction des ID |
+| `downloader.py` | téléchargement d'une vidéo archivée avec yt-dlp |
+| `pipeline.py` | enchaînement complet, reprise, tri des autres chaînes |
+| `report.py` | `rapport.csv` et état de reprise |
+| `organizer.py` | rangement des dossiers de la version 1 |
+| `gui.py` / `cli.py` | interface graphique et ligne de commande |
+
+Pour publier un `.exe` : poussez un tag `v*` (`git tag v2.0.0 && git push --tags`),
+le workflow GitHub Actions le compile et l'attache à la release.
+
+## Licence
+
+GPL-3.0, voir [LICENSE](LICENSE).

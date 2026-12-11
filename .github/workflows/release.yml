@@ -1,0 +1,34 @@
+# Publie un .exe Windows quand on pousse un tag « v* » (ex. : git tag v2.0.0 && git push --tags)
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install . pyinstaller
+      - run: >
+          pyinstaller --noconfirm --onefile --windowed
+          --name YouTubeArchiveRecovery
+          --paths src
+          Lancer.pyw
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YouTubeArchiveRecovery-windows
+          path: dist/YouTubeArchiveRecovery.exe
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/YouTubeArchiveRecovery.exe
+          generate_release_notes: true
