@@ -22,6 +22,12 @@ Téléchargez `YouTubeArchiveRecovery.exe` dans la page
 [Releases](https://github.com/Loeix/YouTube-Archive-Recovery-Tools/releases) et lancez-le.
 Rien d'autre à installer.
 
+L'appli se met à jour toute seule : au lancement, elle vérifie s'il existe une version
+plus récente et propose de l'installer (le fichier téléchargé est vérifié par son
+empreinte SHA-256). Vous pouvez aussi passer par **Aide → Rechercher les mises à jour**.
+C'est important, car YouTube et Archive.org changent régulièrement et l'outil de
+téléchargement embarqué (yt-dlp) doit suivre.
+
 ### Avec Python (3.10 ou plus)
 
 ```bash
@@ -110,8 +116,16 @@ Le code est dans `src/yt_archive_recovery/` :
 | `organizer.py` | rangement des dossiers de la version 1 |
 | `gui.py` / `cli.py` | interface graphique et ligne de commande |
 
-Pour publier un `.exe` : poussez un tag `v*` (`git tag v2.0.0 && git push --tags`),
-le workflow GitHub Actions le compile et l'attache à la release.
+### Publier une nouvelle version
+
+1. Augmentez `__version__` dans `src/yt_archive_recovery/__init__.py` (ex. `2.0.1`).
+2. Committez, puis poussez le tag correspondant :
+   `git tag v2.0.1 && git push && git push --tags`.
+
+GitHub Actions compile le `.exe` et l'attache à la release ; tous les utilisateurs
+se voient proposer la mise à jour au lancement suivant. Le workflow refuse un tag qui
+ne correspond pas à `__version__`. Pensez à publier une version de temps en temps,
+même sans changement, pour embarquer un yt-dlp à jour.
 
 ## Licence
 

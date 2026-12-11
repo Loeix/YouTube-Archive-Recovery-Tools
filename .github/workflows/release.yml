@@ -17,6 +17,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      # L'auto-update compare le tag à la version du code : ils doivent être identiques
+      - if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          code_version=$(python -c "import re;print(re.search(r'__version__ = \"(.+?)\"', open('src/yt_archive_recovery/__init__.py', encoding='utf-8').read()).group(1))")
+          if [ "v$code_version" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Le tag ${GITHUB_REF_NAME} ne correspond pas à __version__ = $code_version"
+            exit 1
+          fi
       - run: pip install . pyinstaller
       - run: >
           pyinstaller --noconfirm --onefile --windowed

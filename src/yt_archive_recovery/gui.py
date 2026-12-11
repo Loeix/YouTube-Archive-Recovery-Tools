@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, __version__
+from . import APP_NAME, __version__, updater
 from .pipeline import PENDING, RUNNING, Options, Recovery
 from .report import FAILED, OK, OTHER_CHANNEL, REPORT_NAME, Report, VideoRecord
 from .wayback import Cancelled, parse_channel
@@ -106,6 +106,10 @@ class App:
         self._set_running(False)
         self.root.after(100, self._poll_queue)
 
+        updater.cleanup_previous_update()
+        if updater.is_frozen():
+            self.root.after(1500, lambda: self.check_updates(manual=False))
+
     # ------------------------------------------------------------------ UI
 
     def _setup_style(self) -> None:
@@ -132,6 +136,7 @@ class App:
 
         help_menu = tk.Menu(menubar, tearoff=False)
         help_menu.add_command(label="Comment ça marche ?", command=self.show_help)
+        help_menu.add_command(label="Rechercher les mises à jour", command=lambda: self.check_updates(manual=True))
         help_menu.add_command(label="Page du projet", command=lambda: webbrowser.open(REPO_URL))
         help_menu.add_command(label="À propos", command=self.show_about)
         menubar.add_cascade(label="Aide", menu=help_menu)
@@ -374,6 +379,71 @@ class App:
             self.tree.move(iid, "", index)
         self._sort_state = (column, reverse)
 
+    # ------------------------------------------------------- mises à jour
+
+    def check_updates(self, manual: bool) -> None:
+        if not updater.is_frozen():
+            if manual:
+                messagebox.showinfo(
+                    APP_NAME, "La mise à jour automatique concerne la version .exe.\n"
+                              "Depuis les sources, mettez à jour avec « git pull ».", parent=self.root)
+            return
+        threading.Thread(target=lambda: self.queue.put(("update", updater.check_for_update(), manual)),
+                         daemon=True).start()
+
+    def _offer_update(self, info: updater.UpdateInfo | None, manual: bool) -> None:
+        if info is None:
+            if manual:
+                messagebox.showinfo(APP_NAME, f"Vous avez la dernière version ({__version__}).", parent=self.root)
+            return
+        if self.worker and self.worker.is_alive():
+            if manual:
+                messagebox.showinfo(APP_NAME, f"La version {info.version} est disponible. Elle pourra être "
+                                              "installée une fois le traitement en cours terminé.", parent=self.root)
+            else:
+                self._log(f"La version {info.version} est disponible (Aide → Rechercher les mises à jour).")
+            return
+        notes = info.notes[:600] + ("…" if len(info.notes) > 600 else "")
+        if not messagebox.askyesno(
+            "Mise à jour disponible",
+            f"La version {info.version} est disponible (vous avez la {__version__}).\n\n"
+            f"{notes}\n\nL'installer maintenant ? L'appli redémarrera toute seule.",
+            parent=self.root,
+        ):
+            return
+        exe = updater.current_exe()
+        self._set_running(True)
+        self.stop_btn.state(["disabled"])
+        self.stage_var.set(f"Téléchargement de la version {info.version}…")
+
+        def work() -> None:
+            try:
+                new = updater.download_update(info, exe.parent,
+                                              progress=lambda f: self.queue.put(("dl", f, "Mise à jour")))
+                self.queue.put(("update_ready", new, exe))
+            except Exception as exc:  # noqa: BLE001
+                self.queue.put(("update_failed", exc, info.page_url))
+
+        self.worker = threading.Thread(target=work, daemon=True)
+        self.worker.start()
+
+    def _install_update(self, new: Path, exe: Path) -> None:
+        try:
+            updater.install_update(new, exe)
+            updater.restart(exe)
+        except OSError as exc:
+            self._update_failed(exc, f"https://github.com/{updater.REPO}/releases")
+            return
+        self._save_settings()
+        self.root.destroy()
+
+    def _update_failed(self, exc: Exception, page_url: str) -> None:
+        self._set_running(False)
+        self.stage_var.set("Prêt.")
+        if messagebox.askyesno(APP_NAME, f"La mise à jour a échoué :\n{exc}\n\n"
+                                         "Ouvrir la page de téléchargement ?", parent=self.root):
+            webbrowser.open(page_url)
+
     def show_help(self) -> None:
         messagebox.showinfo("Comment ça marche ?", HELP_TEXT, parent=self.root)
 
@@ -496,6 +566,12 @@ class App:
             self._set_running(False)
             count = msg[1]
             self.stage_var.set("Rangement arrêté." if count is None else f"Rangement terminé : {count} vidéo(s).")
+        elif kind == "update":
+            self._offer_update(msg[1], msg[2])
+        elif kind == "update_ready":
+            self._install_update(msg[1], msg[2])
+        elif kind == "update_failed":
+            self._update_failed(msg[1], msg[2])
         elif kind == "error":
             self._set_running(False)
             self.stage_var.set("Erreur.")
