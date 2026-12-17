@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import threading
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +27,7 @@ class VideoRecord:
     chaine_id: str = ""
     dossier: str = ""
     detail: str = ""
+    source: str = ""
     maj: str = ""
 
 
@@ -46,6 +48,7 @@ class Report:
     def __init__(self, folder: Path):
         self.path = folder / REPORT_NAME
         self.records: dict[str, VideoRecord] = {}
+        self._lock = threading.RLock()
         if self.path.exists():
             self._load()
 
@@ -70,18 +73,20 @@ class Report:
 
     def update(self, record: VideoRecord) -> None:
         record.maj = datetime.now().isoformat(timespec="seconds")
-        self.records[record.video_id] = record
-        self.save()
+        with self._lock:
+            self.records[record.video_id] = record
+            self.save()
 
     def save(self) -> None:
         def write(fh):
             writer = csv.DictWriter(fh, fieldnames=FIELDNAMES)
             writer.writeheader()
-            for rec in sorted(self.records.values(), key=lambda r: r.video_id):
+            for rec in sorted(self.records.values(), key=lambda r: (r.date_publication or "9", r.video_id)):
                 writer.writerow(asdict(rec))
 
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        _atomic_write(self.path, write)
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write(self.path, write)
 
 
 @dataclass
@@ -90,10 +95,13 @@ class RecoveryState:
 
     channel: str = ""
     channel_id: str = ""
+    channel_title: str = ""
+    aliases: list[str] = field(default_factory=list)
     snapshots_scanned: list[str] = field(default_factory=list)
     video_ids: list[str] = field(default_factory=list)
     discovery_done: bool = False
     thorough: bool = False
+    archive_org_searched: bool = False
 
     @classmethod
     def load(cls, folder: Path) -> "RecoveryState":

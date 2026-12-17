@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 import threading
+import time
 from pathlib import Path
 
 from . import APP_NAME, __version__
@@ -15,19 +16,26 @@ from .wayback import Cancelled
 class ConsoleListener:
     def __init__(self) -> None:
         self._last_stage = ""
+        self._lock = threading.Lock()
+        self._last_count = 0.0
 
     def log(self, message: str) -> None:
-        print(message, flush=True)
+        with self._lock:
+            print(message, flush=True)
 
     def stage(self, title: str, done: int, total: int) -> None:
-        if title != self._last_stage:
-            self._last_stage = title
-            print(f"\n== {title} ==", flush=True)
+        with self._lock:
+            if title != self._last_stage:
+                self._last_stage = title
+                print(f"\n== {title} ==", flush=True)
+            elif total and (done == total or time.monotonic() - self._last_count > 15):
+                self._last_count = time.monotonic()
+                print(f"   … {done}/{total}", flush=True)
 
     def video(self, record: VideoRecord) -> None:
         pass
 
-    def download_progress(self, fraction: float | None, text: str) -> None:
+    def download_progress(self, video_id: str, fraction: float | None, text: str) -> None:
         pass
 
 
@@ -42,6 +50,8 @@ def _recover(args: argparse.Namespace) -> int:
         write_metadata=not args.sans_metadonnees,
         delay=args.delai,
         thorough=args.approfondie,
+        workers=args.paralleles,
+        use_archive_org=not args.sans_archive_org,
     )
     cancel = threading.Event()
     try:
@@ -53,8 +63,11 @@ def _recover(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"Erreur : {exc}", file=sys.stderr)
         return 2
-    print(f"\n{summary.found} vidéo(s) trouvée(s) : {summary.ok} récupérée(s), "
-          f"{summary.failed} introuvable(s), {summary.other_channel} d'autres chaînes (écartées).")
+    print(f"\n{summary.found} vidéo(s) trouvée(s) : {summary.ok} récupérée(s) "
+          f"(dont {summary.from_archive_org} depuis archive.org), {summary.failed} introuvable(s), "
+          f"{summary.other_channel} d'autres chaînes (écartées).")
+    if summary.postponed:
+        print(f"{summary.postponed} vidéo(s) reportée(s) car Archive.org saturait : relancez plus tard.")
     print(f"Rapport : {Path(args.dossier) / 'rapport.csv'}")
     return 1 if summary.cancelled else 0
 
@@ -89,8 +102,13 @@ def build_parser() -> argparse.ArgumentParser:
                      help="ne pas enregistrer miniature, description et infos JSON")
     rec.add_argument("--approfondie", action="store_true",
                      help="explorer une capture par jour au lieu d'une par mois (beaucoup plus lent)")
-    rec.add_argument("--delai", type=float, default=1.5,
-                     help="pause en secondes entre deux requêtes à Archive.org (défaut : 1.5)")
+    rec.add_argument("--delai", type=float, default=0.6,
+                     help="intervalle minimal en secondes entre deux requêtes à Archive.org, "
+                          "tous téléchargements confondus (défaut : 0.6, ralentit tout seul si besoin)")
+    rec.add_argument("-j", "--paralleles", type=int, default=3,
+                     help="nombre de vidéos traitées en même temps (1 à 8, défaut : 3)")
+    rec.add_argument("--sans-archive-org", action="store_true",
+                     help="ne pas chercher de copies déposées sur archive.org (Wayback Machine seulement)")
     rec.set_defaults(func=_recover)
 
     org = sub.add_parser("ranger", help="ranger un dossier créé par la version 1 de l'outil")

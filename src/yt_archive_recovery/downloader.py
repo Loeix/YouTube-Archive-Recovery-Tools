@@ -1,5 +1,5 @@
-"""Téléchargement d'une vidéo archivée avec yt-dlp (extracteur « ytarchive: »,
-qui cherche lui-même les captures du flux vidéo sur la Wayback Machine)."""
+"""Téléchargement d'une vidéo : depuis la Wayback Machine avec yt-dlp
+(extracteur « ytarchive: »), ou depuis un item archive.org (copie tubeup)."""
 
 from __future__ import annotations
 
@@ -8,12 +8,15 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+from urllib.parse import quote
 
+import requests
 import yt_dlp
 from yt_dlp.utils import DownloadCancelled, DownloadError, ExtractorError
 
+from . import archive_items
 from .report import FAILED, OK, OTHER_CHANNEL
-from .wayback import Cancelled
+from .wayback import Busy, Cancelled, WaybackClient
 
 # « 2014-05-03 - Titre de la vidéo [dQw4w9WgXcQ] » ; la date est omise si inconnue
 ENTRY_NAME = "%(upload_date>%Y-%m-%d|)s%(upload_date& - |)s%(title).120B [%(id)s]"
@@ -32,6 +35,7 @@ class DownloadResult:
     detail: str = ""
     # Erreur due à Archive.org (saturation, coupure) plutôt qu'à la vidéo : à retenter plus tard
     transient: bool = False
+    source: str = ""  # « wayback » ou « archive.org »
 
 
 _TRANSIENT_RE = re.compile(
@@ -153,6 +157,7 @@ def download_video(video_id: str, output_dir: Path, *, expected_channel_id: str 
             result.folder = Path(path).parent if path else Path(ydl.prepare_filename(info)).parent
             if write_metadata and result.folder.exists():
                 rename_descriptions(result.folder)
+            result.source = "wayback"
             return result
     except DownloadCancelled:
         raise Cancelled()
@@ -160,3 +165,77 @@ def download_video(video_id: str, output_dir: Path, *, expected_channel_id: str 
         detail = logger.last_error or _clean(str(exc))
         transient = is_transient(detail) or sum(map(is_transient, logger.warnings)) >= 2
         return DownloadResult(status=FAILED, detail=detail, transient=transient)
+
+
+def download_item(client: WaybackClient, item: archive_items.ArchiveItem, video_id: str, output_dir: Path, *,
+                  expected_channel_id: str | None, write_metadata: bool,
+                  cancel: threading.Event, progress: Progress | None = None) -> DownloadResult:
+    """Récupère une vidéo depuis son item archive.org."""
+    video = item.video_file()
+    if not video:
+        return DownloadResult(FAILED, title=item.title, detail="item archive.org sans fichier vidéo")
+    base = f"{archive_items.DOWNLOAD_URL}{quote(item.identifier)}/"
+    folder_name = archive_items.entry_name(video_id, item.title, item.date)
+    folder = output_dir / folder_name
+    result = DownloadResult(OK, title=item.title, upload_date=item.date if len(item.date) == 10 else "",
+                            source="archive.org")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        side = item.side_files() if write_metadata else [
+            f for f in item.side_files() if f["name"].lower().endswith(".info.json")]
+        info_files = [f for f in side if f["name"].lower().endswith(".info.json")]
+        side.sort(key=lambda f: f not in info_files)  # l'info.json d'abord : il dit à qui est la vidéo
+        for f in side:
+            ext = _side_ext(f["name"])
+            target = folder / f"{folder_name}{ext}"
+            archive_items.download_file(client, base + quote(f["name"]), target, _int(f.get("size")), cancel)
+            if ext == ".info.json":
+                info = archive_items.read_info_json(target)
+                result.channel_id = info.get("channel_id") or result.channel_id
+                result.title = info.get("title") or result.title
+                result.upload_date = _format_date(info.get("upload_date")) or result.upload_date
+                if not write_metadata:
+                    target.unlink(missing_ok=True)
+        if not result.channel_id:
+            ids = item.channel_ids()
+            if len(ids) == 1:
+                result.channel_id = ids.pop()
+        if expected_channel_id and result.channel_id and result.channel_id != expected_channel_id:
+            _remove_tree(folder)
+            result.status = OTHER_CHANNEL
+            result.detail = f"publiée par {item.creator or result.channel_id} (archive.org)"
+            return result
+        ext = Path(video["name"]).suffix.lower()
+        archive_items.download_file(client, base + quote(video["name"]), folder / f"{folder_name}{ext}",
+                                    _int(video.get("size")), cancel, progress)
+        if write_metadata:
+            rename_descriptions(folder)
+        result.folder = folder
+        result.detail = f"copie archive.org ({item.identifier})"
+        return result
+    except Cancelled:
+        raise
+    except (Busy, requests.RequestException, OSError) as exc:
+        return DownloadResult(FAILED, title=item.title, detail=f"archive.org : {exc}", transient=True)
+
+
+def _side_ext(name: str) -> str:
+    low = name.lower()
+    if low.endswith(".info.json"):
+        return ".info.json"
+    stem, ext = Path(low).stem, Path(low).suffix
+    lang = Path(stem).suffix if ext in (".vtt", ".srt", ".ass") else ""
+    return (lang if 1 < len(lang) <= 8 else "") + ext
+
+
+def _int(value) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _remove_tree(folder: Path) -> None:
+    for child in folder.iterdir():
+        child.unlink(missing_ok=True)
+    folder.rmdir()

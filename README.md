@@ -5,11 +5,17 @@ Retrouvez les vidéos d'une chaîne YouTube **supprimée** grâce aux captures d
 
 Vous donnez la chaîne, l'appli fait le reste :
 
-1. elle identifie la chaîne, même disparue, à partir de ses pages archivées ;
-2. elle explore toutes les captures de la chaîne (accueil, onglet Vidéos, playlists,
-   flux RSS, anciennes adresses `/user/`…) pour lister ses vidéos ;
-3. elle télécharge chaque vidéo dont le fichier a été archivé et la range dans son
-   propre dossier, avec sa **miniature**, sa **description** (`.txt`) et ses infos (`.info.json`).
+1. elle identifie la chaîne, même disparue, à partir de ses pages archivées, et
+   repère ses autres adresses (ancien `/user/`, `/c/`, `@handle`) ;
+2. elle explore toutes les captures de la chaîne pour lister ses vidéos : accueil,
+   onglet Vidéos **et ses pages suivantes**, playlist « Mises en ligne » (`UU…`),
+   flux RSS, ancienne API GData (2008-2015), version mobile `m.youtube.com`… ;
+3. elle cherche aussi les **copies déposées sur archive.org** par des internautes
+   (items `youtube-ID` créés avec tubeup), souvent présentes quand la Wayback Machine
+   n'a rien ;
+4. elle vérifie chaque vidéo en **une seule requête** avant de lancer le téléchargement,
+   traite **plusieurs vidéos en parallèle** et range chacune dans son propre dossier,
+   avec sa **miniature**, sa **description** (`.txt`) et ses infos (`.info.json`).
 
 Les vidéos d'autres chaînes qui apparaissent sur les pages archivées (suggestions,
 chaînes mises en avant…) sont détectées et écartées.
@@ -50,8 +56,14 @@ Collez l'adresse de la chaîne (`https://www.youtube.com/@nom`, `@nom`,
 `youtube.com/user/nom`, `youtube.com/c/nom` ou l'identifiant `UC…`), choisissez un
 dossier et cliquez sur **Démarrer**.
 
-- L'onglet **Vidéos** montre l'avancement vidéo par vidéo. Un double-clic ouvre le
-  dossier de la vidéo, un clic droit permet de la voir sur la Wayback Machine.
+- Les compteurs en haut résument la récupération (trouvées, récupérées,
+  introuvables, autres chaînes, à traiter), avec le temps restant estimé.
+- L'onglet **Vidéos** montre l'avancement vidéo par vidéo ; on peut y chercher un
+  titre et filtrer par statut. Un double-clic ouvre le dossier de la vidéo, un clic
+  droit permet de la voir sur la Wayback Machine ou de la chercher sur archive.org.
+- **Vidéos en parallèle** (3 par défaut) : plus c'est haut, plus c'est rapide, tant
+  qu'Archive.org suit. L'appli ralentit d'elle-même s'il sature.
+- Thème clair ou sombre : bouton en haut à droite (ou menu **Affichage**).
 - **Arrêter** à tout moment : en relançant avec le même dossier, l'appli reprend
   exactement là où elle s'était arrêtée, sans refaire l'exploration.
 - **Fichier → Ranger un dossier de la version 1…** range les dossiers créés par
@@ -63,7 +75,9 @@ dossier et cliquez sur **Démarrer**.
 yt-archive-recovery recuperer "https://www.youtube.com/@nom" -o "D:\Archives\nom"
 yt-archive-recovery recuperer @nom --reessayer          # retente les vidéos introuvables
 yt-archive-recovery recuperer @nom --toutes-chaines     # garde aussi les vidéos d'autres chaînes
-yt-archive-recovery recuperer @nom --approfondie       # explore une capture par jour (plus lent)
+yt-archive-recovery recuperer @nom --approfondie       # explore toutes les captures (plus lent)
+yt-archive-recovery recuperer @nom -j 5                # 5 vidéos en parallèle
+yt-archive-recovery recuperer @nom --sans-archive-org  # Wayback Machine seulement
 yt-archive-recovery ranger "D:\ancien_dossier"          # range un dossier de la version 1
 yt-archive-recovery --help
 ```
@@ -83,20 +97,25 @@ Mon dossier/
 ```
 
 Statuts du rapport : `OK` (récupérée), `ECHEC` (fichier vidéo non archivé),
-`AUTRE_CHAINE` (vidéo d'une autre chaîne, écartée).
+`AUTRE_CHAINE` (vidéo d'une autre chaîne, écartée). La colonne `source` indique
+d'où vient la vidéo : `wayback` ou `archive.org`.
 
 ## ⚠️ Limites
 
 - Une vidéo n'est récupérable que si Internet Archive a sauvegardé **le fichier vidéo
-  lui-même**, pas seulement sa page. C'est souvent le cas pour les vidéos populaires,
-  rarement pour toutes les vidéos d'une petite chaîne.
-- L'appli fait une pause entre chaque requête pour ne pas surcharger Archive.org.
-  Par défaut, elle n'explore qu'une capture par page et par mois (une chaîne connue
-  peut en avoir des milliers, presque identiques) ; cochez **Exploration approfondie**
-  pour toutes les lire.
-- Quand Archive.org sature (erreur 429), l'appli patiente puis retente. Si ça ne passe
-  toujours pas, la vidéo n'est **pas** marquée introuvable : elle sera retentée à la
-  prochaine reprise.
+  lui-même** (ou si quelqu'un l'a déposée sur archive.org), pas seulement sa page.
+  C'est souvent le cas pour les vidéos populaires, rarement pour toutes les vidéos
+  d'une petite chaîne.
+- Toutes les requêtes passent par un limiteur de débit commun (0,6 s entre deux
+  requêtes par défaut, `--delai`) qui ralentit automatiquement après une erreur 429.
+  Les captures au contenu identique ne sont lues qu'une fois, et par défaut une seule
+  capture par page et par mois l'est ; cochez **Exploration approfondie** pour toutes
+  les lire.
+- Quand Archive.org sature, l'appli patiente puis retente. Si ça ne passe toujours
+  pas, la vidéo n'est **pas** marquée introuvable : elle sera retentée à la prochaine
+  reprise.
+- Une vidéo trouvée seulement sur archive.org et dont l'item ne dit pas de quelle
+  chaîne elle vient est gardée par défaut.
 
 ## Développement
 
@@ -109,18 +128,19 @@ Le code est dans `src/yt_archive_recovery/` :
 
 | Module | Rôle |
 |---|---|
-| `wayback.py` | API CDX d'Archive.org, lecture des captures, extraction des ID |
-| `downloader.py` | téléchargement d'une vidéo archivée avec yt-dlp |
-| `pipeline.py` | enchaînement complet, reprise, tri des autres chaînes |
+| `wayback.py` | API CDX, limiteur de débit, vérification express, extraction des ID |
+| `archive_items.py` | copies de vidéos déposées sur archive.org (items `youtube-ID`) |
+| `downloader.py` | téléchargement depuis la Wayback Machine (yt-dlp) ou archive.org |
+| `pipeline.py` | enchaînement complet en parallèle, reprise, tri des autres chaînes |
 | `report.py` | `rapport.csv` et état de reprise |
 | `organizer.py` | rangement des dossiers de la version 1 |
 | `gui.py` / `cli.py` | interface graphique et ligne de commande |
 
 ### Publier une nouvelle version
 
-1. Augmentez `__version__` dans `src/yt_archive_recovery/__init__.py` (ex. `2.0.1`).
+1. Augmentez `__version__` dans `src/yt_archive_recovery/__init__.py` (ex. `2.1.1`).
 2. Committez, puis poussez le tag correspondant :
-   `git tag v2.0.1 && git push && git push --tags`.
+   `git tag v2.1.1 && git push && git push --tags`.
 
 GitHub Actions compile le `.exe` et l'attache à la release ; tous les utilisateurs
 se voient proposer la mise à jour au lancement suivant. Le workflow refuse un tag qui

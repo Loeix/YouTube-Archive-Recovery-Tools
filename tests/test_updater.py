@@ -43,12 +43,11 @@ def release(tag, digest="sha256:abc"):
 
 
 def test_check_for_update(monkeypatch):
-    monkeypatch.setattr(updater, "__version__", "2.0.0")
-    monkeypatch.setattr(updater.requests, "get", lambda *a, **k: FakeResponse(release("v2.1.0")))
+    monkeypatch.setattr(updater.requests, "get", lambda *a, **k: FakeResponse(release("v99.0.0")))
     info = updater.check_for_update()
-    assert info.version == "2.1.0" and info.sha256 == "abc"
+    assert info.version == "99.0.0" and info.sha256 == "abc"
 
-    monkeypatch.setattr(updater.requests, "get", lambda *a, **k: FakeResponse(release("v2.0.0")))
+    monkeypatch.setattr(updater.requests, "get", lambda *a, **k: FakeResponse(release("v" + updater.__version__)))
     assert updater.check_for_update() is None
 
 
