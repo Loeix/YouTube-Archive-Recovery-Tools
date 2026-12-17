@@ -12,6 +12,10 @@ def test_versions():
     assert is_newer("v2.10.0", "2.9.9")
     assert not is_newer("v2.0.0", "2.0.0")
     assert not is_newer("v1.9.0", "2.0.0")
+    assert is_newer("v2.1.0-beta.12", "2.1.0-beta.5")
+    assert is_newer("v2.1.0", "2.1.0-beta.12")
+    assert not is_newer("v2.1.0-beta.3", "2.1.0")
+    assert is_newer("v2.1.1-beta.1", "2.1.0")
 
 
 class FakeResponse:
@@ -35,8 +39,8 @@ class FakeResponse:
         pass
 
 
-def release(tag, digest="sha256:abc"):
-    return {"tag_name": tag, "draft": False, "prerelease": False, "body": "Nouveautés",
+def release(tag, digest="sha256:abc", prerelease=False):
+    return {"tag_name": tag, "draft": False, "prerelease": prerelease, "body": "Nouveautés",
             "html_url": "https://github.com/x/releases/tag/" + tag,
             "assets": [{"name": "YouTubeArchiveRecovery.exe", "size": 3, "digest": digest,
                         "browser_download_url": "https://example.invalid/app.exe"}]}
@@ -49,6 +53,16 @@ def test_check_for_update(monkeypatch):
 
     monkeypatch.setattr(updater.requests, "get", lambda *a, **k: FakeResponse(release("v" + updater.__version__)))
     assert updater.check_for_update() is None
+
+
+def test_beta_channel(monkeypatch):
+    releases = [release("v2.1.0-beta.7", prerelease=True), release("v2.1.0-beta.9", prerelease=True),
+                release("v2.0.0")]
+    monkeypatch.setattr(updater.requests, "get", lambda *a, **k: FakeResponse(releases))
+    assert updater.check_for_update(current="2.1.0-beta.7").version == "2.1.0-beta.9"
+    assert updater.check_for_update(current="2.1.0-beta.9") is None
+    releases.append(release("v2.1.0"))  # la stable sort : les bêta-testeurs y passent
+    assert updater.check_for_update(current="2.1.0-beta.9").version == "2.1.0"
 
 
 def test_download_checks_sha256(tmp_path, monkeypatch):

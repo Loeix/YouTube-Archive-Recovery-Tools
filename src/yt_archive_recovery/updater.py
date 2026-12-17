@@ -24,6 +24,7 @@ from . import __version__
 
 REPO = "Loeix/YouTube-Archive-Recovery-Tools"
 LATEST_RELEASE_API = f"https://api.github.com/repos/{REPO}/releases/latest"
+RELEASES_API = f"https://api.github.com/repos/{REPO}/releases"
 ASSET_NAME = "YouTubeArchiveRecovery.exe"
 
 
@@ -51,21 +52,44 @@ def parse_version(text: str) -> tuple[int, ...]:
     return tuple(int(n) for n in numbers[:3]) or (0,)
 
 
+def is_beta(version: str = __version__) -> bool:
+    return "beta" in version.lower()
+
+
+def version_key(text: str) -> tuple:
+    """« 2.1.0-beta.5 » < « 2.1.0-beta.12 » < « 2.1.0 » < « 2.1.1-beta.1 »."""
+    base = parse_version(text)
+    base = base + (0,) * (3 - len(base))
+    match = re.search(r"beta\.?(\d+)", text, re.IGNORECASE)
+    return (*base, 0, int(match.group(1))) if match else (*base, 1, 0)
+
+
 def is_newer(candidate: str, current: str = __version__) -> bool:
-    return parse_version(candidate) > parse_version(current)
+    return version_key(candidate) > version_key(current)
 
 
-def check_for_update(timeout: float = 10) -> UpdateInfo | None:
-    """Renvoie la mise à jour disponible, ou None (y compris en cas d'erreur réseau)."""
+def check_for_update(timeout: float = 10, current: str = __version__) -> UpdateInfo | None:
+    """Renvoie la mise à jour disponible, ou None (y compris en cas d'erreur réseau).
+
+    Une version stable ne regarde que les releases stables. Une version bêta
+    regarde aussi les préversions (et passe à la stable dès qu'elle sort)."""
+    beta = is_beta(current)
     try:
-        resp = requests.get(LATEST_RELEASE_API, timeout=timeout,
+        resp = requests.get(RELEASES_API if beta else LATEST_RELEASE_API, timeout=timeout,
+                            params={"per_page": 30} if beta else None,
                             headers={"Accept": "application/vnd.github+json"})
         resp.raise_for_status()
-        release = resp.json()
+        data = resp.json()
     except (requests.RequestException, ValueError):
         return None
+    candidates = data if isinstance(data, list) else [data]
+    candidates = [r for r in candidates if isinstance(r, dict) and not r.get("draft")
+                  and (beta or not r.get("prerelease"))]
+    if not candidates:
+        return None
+    release = max(candidates, key=lambda r: version_key(r.get("tag_name") or ""))
     tag = release.get("tag_name") or ""
-    if release.get("draft") or release.get("prerelease") or not is_newer(tag):
+    if not is_newer(tag, current):
         return None
     for asset in release.get("assets") or []:
         if asset.get("name") == ASSET_NAME:

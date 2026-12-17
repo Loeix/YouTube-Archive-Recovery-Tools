@@ -147,6 +147,19 @@ se voient proposer la mise à jour au lancement suivant. Le workflow refuse un t
 ne correspond pas à `__version__`. Pensez à publier une version de temps en temps,
 même sans changement, pour embarquer un yt-dlp à jour.
 
+### Versions bêta
+
+Chaque push sur la branche `beta` publie automatiquement une **préversion**
+(`v2.1.0-beta.<n>`) avec son `.exe`, dans la page
+[Releases](https://github.com/Loeix/YouTube-Archive-Recovery-Tools/releases)
+(workflow `prerelease.yml`). Seules les 5 dernières bêtas sont gardées.
+
+- Les utilisateurs de la version stable ne se voient **jamais** proposer une bêta.
+- Un `.exe` bêta se met à jour vers la bêta suivante, puis vers la stable dès
+  qu'elle sort.
+- Pour publier la stable : fusionnez `beta` dans `main`, puis poussez le tag
+  `vX.Y.Z` (voir ci-dessus).
+
 ## Licence
 
 GPL-3.0, voir [LICENSE](LICENSE).
